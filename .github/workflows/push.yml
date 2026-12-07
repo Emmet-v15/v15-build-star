@@ -1,0 +1,33 @@
+name: push
+
+# star3's push checks: Emmet-v15/v15-build's push.yml for star3 alone, every 10
+# minutes, so each new commit on its main is checked here (a build.yml run
+# "star3 <sha> push") and a failure opens an issue here, "push check: star3".
+#   gh workflow run push.yml --repo Emmet-v15/v15-build-star [-f branch=x]
+# GitHub turns this schedule off after 60 days without a commit here:
+# v15-build's scripts/status.sh says so and how to turn it back on.
+
+on:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: the branch to check (main)
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    permissions:
+      actions: write
+      issues: write
+      contents: read
+    uses: Emmet-v15/v15-build/.github/workflows/push.yml@main
+    with:
+      app: star3
+      branch: ${{ inputs.branch || 'main' }}
+    secrets:
+      KEY: ${{ secrets.KEY_STAR3 }}

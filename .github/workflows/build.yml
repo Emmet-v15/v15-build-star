@@ -1,0 +1,59 @@
+name: build
+
+# star3's builder: Emmet-v15/v15-build's build.yml, run here so that star3's
+# runs, caches and artifacts are this repository's (its own 10 GB of Actions
+# cache). Nothing is built by this file: it calls that workflow at main with
+# the same inputs, and passes star3's secrets one by one by name. Dispatched
+# by v15-build's scripts/dispatch.sh (ops/build.json "builder"), never by a
+# push or a pull request. v15-build's README.md, "Builders".
+
+run-name: ${{ inputs.repo }} ${{ inputs.ref }}${{ inputs.build != '' && ' release' || '' }} ${{ inputs.nonce }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: the app's repository under Emmet-v15
+        required: true
+      ref:
+        description: its commit (or branch)
+        default: main
+      build:
+        description: build id for a release (empty, check only)
+        default: ''
+      platforms:
+        description: platforms to run, comma separated (empty, all of the app's)
+        default: ''
+      cache:
+        description: "save the build cache (main's commits and releases); none: no cache at all (push checks)"
+        default: 'false'
+      nonce:
+        description: set by scripts/dispatch.sh to find its run
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # (its jobs read the runs, and prune the caches)
+    permissions:
+      contents: read
+      actions: write
+    uses: Emmet-v15/v15-build/.github/workflows/build.yml@main
+    with:
+      repo: ${{ inputs.repo }}
+      ref: ${{ inputs.ref }}
+      build: ${{ inputs.build }}
+      platforms: ${{ inputs.platforms }}
+      cache: ${{ inputs.cache }}
+      nonce: ${{ inputs.nonce }}
+    secrets:
+      KEY_STAR3: ${{ secrets.KEY_STAR3 }}
+      ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
+      KEY_V15_KIT: ${{ secrets.KEY_V15_KIT }}
+      MAC_CERT_STAR3: ${{ secrets.MAC_CERT_STAR3 }}
+      MAC_CERT_PASSWORD_STAR3: ${{ secrets.MAC_CERT_PASSWORD_STAR3 }}
+      PLUGIN_ID_STAR3: ${{ secrets.PLUGIN_ID_STAR3 }}
+      PLUGIN_KEY_STAR3: ${{ secrets.PLUGIN_KEY_STAR3 }}
+      PLUGIN_REPO_STAR3: ${{ secrets.PLUGIN_REPO_STAR3 }}
