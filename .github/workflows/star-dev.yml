@@ -1,0 +1,118 @@
+name: star dev
+
+# star dev (star3's ops/build.json, "jobs"), signed with its own key (secret STAR_DEV_KEY,
+# PKCS#8 in base64; its certificate, below, is public) and put in the "star-dev" release,
+# which installed copies update from.
+
+run-name: star dev ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: star3's branch or commit
+        required: true
+        default: branch/keen-mccarthy-1iab4a
+
+permissions:
+  contents: read
+
+concurrency:
+  group: star-dev
+
+jobs:
+  id:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.id.outputs.build }}
+    steps:
+      - name: key
+        env:
+          STAR_DEV_KEY: ${{ secrets.STAR_DEV_KEY }}
+        run: '[ -n "$STAR_DEV_KEY" ] || { echo "::error::no STAR_DEV_KEY secret"; exit 1; }'
+      - id: id
+        run: echo "build=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: id
+    permissions:
+      contents: read
+      actions: write
+    uses: Emmet-v15/v15-build/.github/workflows/build.yml@main
+    with:
+      repo: star3
+      ref: ${{ inputs.ref }}
+      build: ${{ needs.id.outputs.build }}
+      platforms: star-dev
+    secrets:
+      KEY_STAR3: ${{ secrets.KEY_STAR3 }}
+      ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
+      KEY_V15_KIT: ${{ secrets.KEY_V15_KIT }}
+
+  publish:
+    needs: [id, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ needs.id.outputs.build }}
+    steps:
+      - name: fetch
+        env:
+          K: ${{ secrets.ARTIFACT_STAR3 }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n star-dev
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.apk.enc -out unsigned.apk -pass env:K
+      - name: sign
+        env:
+          STAR_DEV_KEY: ${{ secrets.STAR_DEV_KEY }}
+          CERT: |
+            -----BEGIN CERTIFICATE-----
+            MIID1jCCAj6gAwIBAgIJAOmcSOG7NwyBMA0GCSqGSIb3DQEBDAUAMBgxFjAUBgNV
+            BAMTDXN0YXIgZGV2IHRlc3QwIBcNMjYxMjI0MTk1NjI3WhgPMjA1NDA1MTExOTU2
+            MjdaMBgxFjAUBgNVBAMTDXN0YXIgZGV2IHRlc3QwggGiMA0GCSqGSIb3DQEBAQUA
+            A4IBjwAwggGKAoIBgQCX5CiNtVt1S90ojkfxohBsENZUY0VS7SCDL05o5ZxXeCt+
+            fWodDo925FvSwsGIoZhAfvumYEXD7RAWG31ChUA4EkTCYbodGyvm/6isOM488V4r
+            f8gI6Y4Y6lQShOSyvGs9f8kmgOt2qQdcaE9kzLGt69plR+YjcxwLbzGVdMbIuGaX
+            ha7JpY84LhpDMfbzYB2/2DrS1r94M6bmIH8+739PiyyKO91rSc3OjUqycSDoq83e
+            Rx8e5VDP2E0ZrlMQuAypNgWJb5tvPHBMrnNFhllDCjYrIxENuZiFI0mXD0D9A9TH
+            gpW4SAXxki/1k7Mi7QzsLGcBouaxU7xrmd7WJb9cqHVwUmwW75jO+9ah97arspVV
+            78aEHoRziLwB/eE+v2044Dy9HNjO+7GOHyerDj/sk7FiWhqIsy3PDa39z8kEq2v2
+            kRz2On99S6WqAi9HNCZ9zScFpLviw6fkJeu4gtDBRAg6yyz5j87tkvpnYUNoBMgb
+            pERf5oyU4DK4dFmSp5ECAwEAAaMhMB8wHQYDVR0OBBYEFDpEEoWqdW4BvEswrkHL
+            xL3GBbptMA0GCSqGSIb3DQEBDAUAA4IBgQCOdwjCAM5dJ5ho0GWP7FwOrQ7BmK07
+            rqikR+U2YXCN85Qdvb4hv7gU5FF2VzQN6l2lkgFlDSzZXWc+tt2R5W4JUFjPTRSR
+            F+MDsLS+mnt8P5oCEaQ5Pw3SphgGV0LzJTAYKg5fG7gcyTLZv6qI30dMpBgUfZa8
+            7c1ELvbO5ScijfDFLwiRTfpxCDgCZAtimsQD03B9nstcLwndHNoeyt8RDOilmvlv
+            Mhy6w57E9+neiGGGKQSeYWuLEyhQWlhqXXtR2umxoEVcBAfXm0awEqeZQLkS8lPs
+            iCI7Qnt1vH6a3rPjOvxI2S0j9V3peH8xK3dAtr/5X3CEuwNzPINp5CEluK8DMRBY
+            mDVZbbUct8kOBPRV/4y1YT53GuaXPA73P0M002OJ13hyrw/Tb5MFGd0XKlz1t6rV
+            7YlTsgds/krONizGr8LnZvaC1uSHH+M0VJHFeyYRjfTCVaqPRilFmwLAZtUCWo8s
+            v2mXtWirTiXH719FB/+qLDMAW6A+L+ssNjE=
+            -----END CERTIFICATE-----
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          umask 077
+          trap 'rm -f key.pk8' EXIT
+          printf %s "$STAR_DEV_KEY" | tr -d ' \r\n' | base64 -d > key.pk8
+          printf %s "$CERT" > cert.pem
+          [ "$(openssl pkey -inform DER -in key.pk8 -pubout)" = "$(openssl x509 -in cert.pem -noout -pubkey)" ] \
+            || { echo "::error::STAR_DEV_KEY isn't the certificate's key"; exit 1; }
+          "$bt/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$bt/apksigner" sign --key key.pk8 --cert cert.pem --out star-dev.apk aligned.apk
+          "$bt/apksigner" verify star-dev.apk
+          "$bt/aapt2" dump badging star-dev.apk > badging
+          grep -q "^package: name='studio.v15.star.dev' versionCode='$BUILD'" badging || { echo "::error::not star dev, build $BUILD"; exit 1; }
+      - name: publish
+        run: |
+          jq -n --arg b "$BUILD" --arg u "https://github.com/$GITHUB_REPOSITORY/releases/download/star-dev/star-dev.apk" --argjson s "$(stat -c %s star-dev.apk)" \
+            '{latest: $b, builds: {($b): {time: ($b | tonumber), platforms: {android: {url: $u, size: $s}}}}}' > star-dev-manifest.json
+          gh release view star-dev > /dev/null 2>&1 || gh release create star-dev --prerelease --title "star dev" --notes "star dev for Android 9+ (arm64). Updates itself from here."
+          # (the manifest last: it names the APK)
+          gh release upload star-dev star-dev.apk --clobber
+          gh release upload star-dev star-dev-manifest.json --clobber
