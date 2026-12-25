@@ -47,6 +47,9 @@ jobs:
       KEY_STAR3: ${{ secrets.KEY_STAR3 }}
       ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
       KEY_V15_KIT: ${{ secrets.KEY_V15_KIT }}
+      PLUGIN_ID_STAR3: ${{ secrets.PLUGIN_ID_STAR3 }}
+      PLUGIN_KEY_STAR3: ${{ secrets.PLUGIN_KEY_STAR3 }}
+      PLUGIN_REPO_STAR3: ${{ secrets.PLUGIN_REPO_STAR3 }}
 
   publish:
     needs: [id, build]
