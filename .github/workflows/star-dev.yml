@@ -1,8 +1,10 @@
 name: star dev
 
-# star dev (star3's ops/build.json, "jobs"), signed with its own key (secret STAR_DEV_KEY,
-# PKCS#8 in base64; its certificate, below, is public) and put in the "star-dev" release,
-# which installed copies update from.
+# star dev (star3's ops/build.json, "jobs"), signed with a key of its own and put in the
+# "star-dev" release, which installed copies update from. The key is made here, once, and kept in
+# a draft release ("star-dev key"), encrypted with ARTIFACT_STAR3: without it, installed copies
+# take no more updates. star's own release keys are never here (star3's scripts/publish.sh).
+#   gh workflow run star-dev.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
 
 run-name: star dev ${{ inputs.ref }}
 
@@ -27,10 +29,6 @@ jobs:
     outputs:
       build: ${{ steps.id.outputs.build }}
     steps:
-      - name: key
-        env:
-          STAR_DEV_KEY: ${{ secrets.STAR_DEV_KEY }}
-        run: '[ -n "$STAR_DEV_KEY" ] || { echo "::error::no STAR_DEV_KEY secret"; exit 1; }'
       - id: id
         run: echo "build=$(date +%s)" >> "$GITHUB_OUTPUT"
 
@@ -68,41 +66,32 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" -n star-dev
           openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.apk.enc -out unsigned.apk -pass env:K
-      - name: sign
+      - name: key
         env:
-          STAR_DEV_KEY: ${{ secrets.STAR_DEV_KEY }}
-          CERT: |
-            -----BEGIN CERTIFICATE-----
-            MIID1jCCAj6gAwIBAgIJAOmcSOG7NwyBMA0GCSqGSIb3DQEBDAUAMBgxFjAUBgNV
-            BAMTDXN0YXIgZGV2IHRlc3QwIBcNMjYxMjI0MTk1NjI3WhgPMjA1NDA1MTExOTU2
-            MjdaMBgxFjAUBgNVBAMTDXN0YXIgZGV2IHRlc3QwggGiMA0GCSqGSIb3DQEBAQUA
-            A4IBjwAwggGKAoIBgQCX5CiNtVt1S90ojkfxohBsENZUY0VS7SCDL05o5ZxXeCt+
-            fWodDo925FvSwsGIoZhAfvumYEXD7RAWG31ChUA4EkTCYbodGyvm/6isOM488V4r
-            f8gI6Y4Y6lQShOSyvGs9f8kmgOt2qQdcaE9kzLGt69plR+YjcxwLbzGVdMbIuGaX
-            ha7JpY84LhpDMfbzYB2/2DrS1r94M6bmIH8+739PiyyKO91rSc3OjUqycSDoq83e
-            Rx8e5VDP2E0ZrlMQuAypNgWJb5tvPHBMrnNFhllDCjYrIxENuZiFI0mXD0D9A9TH
-            gpW4SAXxki/1k7Mi7QzsLGcBouaxU7xrmd7WJb9cqHVwUmwW75jO+9ah97arspVV
-            78aEHoRziLwB/eE+v2044Dy9HNjO+7GOHyerDj/sk7FiWhqIsy3PDa39z8kEq2v2
-            kRz2On99S6WqAi9HNCZ9zScFpLviw6fkJeu4gtDBRAg6yyz5j87tkvpnYUNoBMgb
-            pERf5oyU4DK4dFmSp5ECAwEAAaMhMB8wHQYDVR0OBBYEFDpEEoWqdW4BvEswrkHL
-            xL3GBbptMA0GCSqGSIb3DQEBDAUAA4IBgQCOdwjCAM5dJ5ho0GWP7FwOrQ7BmK07
-            rqikR+U2YXCN85Qdvb4hv7gU5FF2VzQN6l2lkgFlDSzZXWc+tt2R5W4JUFjPTRSR
-            F+MDsLS+mnt8P5oCEaQ5Pw3SphgGV0LzJTAYKg5fG7gcyTLZv6qI30dMpBgUfZa8
-            7c1ELvbO5ScijfDFLwiRTfpxCDgCZAtimsQD03B9nstcLwndHNoeyt8RDOilmvlv
-            Mhy6w57E9+neiGGGKQSeYWuLEyhQWlhqXXtR2umxoEVcBAfXm0awEqeZQLkS8lPs
-            iCI7Qnt1vH6a3rPjOvxI2S0j9V3peH8xK3dAtr/5X3CEuwNzPINp5CEluK8DMRBY
-            mDVZbbUct8kOBPRV/4y1YT53GuaXPA73P0M002OJ13hyrw/Tb5MFGd0XKlz1t6rV
-            7YlTsgds/krONizGr8LnZvaC1uSHH+M0VJHFeyYRjfTCVaqPRilFmwLAZtUCWo8s
-            v2mXtWirTiXH719FB/+qLDMAW6A+L+ssNjE=
-            -----END CERTIFICATE-----
+          K: ${{ secrets.ARTIFACT_STAR3 }}
+        run: |
+          umask 077
+          list=$(gh api "repos/$GH_REPO/releases?per_page=100")
+          url=$(jq -r '[.[] | select(.draft and .name == "star-dev key") | .assets[] | select(.name == "star-dev-key.enc") | .url][0] // ""' <<< "$list")
+          if [ -n "$url" ]; then
+            gh api -H "Accept: application/octet-stream" "$url" > star-dev-key.enc
+          elif jq -e 'any(.[]; .tag_name == "star-dev" and (.assets | length) > 0)' <<< "$list" > /dev/null; then
+            echo "::error::star dev is out, but its key isn't here: another's builds wouldn't install over it"; exit 1
+          else
+            openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 36500 -subj "/CN=star dev" -keyout new.pem -out new.crt 2> /dev/null
+            cat new.pem new.crt | openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -salt -out star-dev-key.enc -pass env:K
+            id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name=star-dev-key -f name="star-dev key" -F draft=true --jq .id)
+            gh api -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=star-dev-key.enc" \
+              -H "Content-Type: application/octet-stream" --input star-dev-key.enc --silent
+            echo "a new key, kept in the draft release"
+          fi
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star-dev-key.enc -out bundle.pem -pass env:K
+          openssl pkcs8 -topk8 -nocrypt -in bundle.pem -outform DER -out key.pk8
+          openssl x509 -in bundle.pem -out cert.pem
+      - name: sign
         run: |
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          umask 077
-          trap 'rm -f key.pk8' EXIT
-          printf %s "$STAR_DEV_KEY" | tr -d ' \r\n' | base64 -d > key.pk8
-          printf %s "$CERT" > cert.pem
-          [ "$(openssl pkey -inform DER -in key.pk8 -pubout)" = "$(openssl x509 -in cert.pem -noout -pubkey)" ] \
-            || { echo "::error::STAR_DEV_KEY isn't the certificate's key"; exit 1; }
+          trap 'rm -f key.pk8 bundle.pem new.pem' EXIT
           "$bt/zipalign" -f -p 4 unsigned.apk aligned.apk
           "$bt/apksigner" sign --key key.pk8 --cert cert.pem --out star-dev.apk aligned.apk
           "$bt/apksigner" verify star-dev.apk
