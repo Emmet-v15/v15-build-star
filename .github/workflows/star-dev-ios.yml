@@ -1,0 +1,81 @@
+name: star dev ios
+
+# star dev for iOS (star3's ops/build.json, "star-dev-ios"), unsigned: whoever installs it signs
+# it with their own Apple ID (AltStore, Sideloadly). Put in the "star-dev" release beside the
+# Android app (star-dev.yml), which it leaves alone.
+#   gh workflow run star-dev-ios.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
+
+run-name: star dev ios ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: star3's branch or commit
+        required: true
+        default: branch/keen-mccarthy-1iab4a
+
+permissions:
+  contents: read
+
+concurrency:
+  group: star-dev-ios
+
+jobs:
+  id:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.id.outputs.build }}
+    steps:
+      - id: id
+        run: echo "build=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: id
+    permissions:
+      contents: read
+      actions: write
+    uses: Emmet-v15/v15-build/.github/workflows/build.yml@main
+    with:
+      repo: star3
+      ref: ${{ inputs.ref }}
+      build: ${{ needs.id.outputs.build }}
+      platforms: star-dev-ios
+    secrets:
+      KEY_STAR3: ${{ secrets.KEY_STAR3 }}
+      ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
+      KEY_V15_KIT: ${{ secrets.KEY_V15_KIT }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: fetch
+        env:
+          K: ${{ secrets.ARTIFACT_STAR3 }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n star-dev-ios
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.ipa.enc -out star-dev.ipa -pass env:K
+      - name: check
+        run: |
+          python3 - << 'PY'
+          import plistlib, sys, zipfile
+          z = zipfile.ZipFile("star-dev.ipa")
+          app = [n for n in z.namelist() if n.count("/") == 2 and n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+          info = plistlib.loads(z.read(app[0]))
+          if z.testzip() or info["CFBundleIdentifier"] != "studio.v15.star.dev":
+              sys.exit("::error::not star dev")
+          if any("/plugins/" in n for n in z.namelist()):
+              sys.exit("::error::a plugin is in it: not for a public release")
+          print(info["CFBundleDisplayName"], info["CFBundleIdentifier"], "iOS", info["MinimumOSVersion"])
+          PY
+      - name: publish
+        run: gh release upload star-dev star-dev.ipa --clobber
