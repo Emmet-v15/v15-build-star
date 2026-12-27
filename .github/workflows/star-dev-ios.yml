@@ -2,8 +2,8 @@ name: star dev ios
 
 # star dev for iOS (star3's ops/build.json, "star-dev-ios"), unsigned: whoever installs it signs
 # it with their own Apple ID (AltStore, Sideloadly). Put in the "star-dev" release beside the
-# Android app (star-dev.yml), which it leaves alone. The owner's own copy has more in it than
-# the public one: it's locked, and kept in a draft release instead.
+# Android app (star-dev.yml), which it leaves alone. What it looks like opened in a simulator is
+# kept in a draft release, locked.
 #   gh workflow run star-dev-ios.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
 
 run-name: star dev ios ${{ inputs.ref }}
@@ -42,7 +42,7 @@ jobs:
       repo: star3
       ref: ${{ inputs.ref }}
       build: ${{ needs.id.outputs.build }}
-      platforms: star-dev-ios,star-dev-ios-full
+      platforms: star-dev-ios
     secrets:
       KEY_STAR3: ${{ secrets.KEY_STAR3 }}
       ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
@@ -66,7 +66,7 @@ jobs:
         env:
           K: ${{ secrets.ARTIFACT_STAR3 }}
         run: |
-          gh run download "$GITHUB_RUN_ID" -n star-dev-ios-full
+          gh run download "$GITHUB_RUN_ID" -n star-dev-ios
           openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.bin.enc -out star-dev-ios.bin -pass env:K
           # (still locked, with a key that isn't here)
           if unzip -l star-dev-ios.bin > /dev/null 2>&1; then echo "::error::it isn't locked"; exit 1; fi
@@ -106,8 +106,9 @@ jobs:
           info = plistlib.loads(z.read(app[0]))
           if z.testzip() or info["CFBundleIdentifier"] != "studio.v15.star.dev":
               sys.exit("::error::not star dev")
-          if any("/plugins/" in n for n in z.namelist()):
-              sys.exit("::error::a plugin is in it: not for a public release")
+          built_in = [z.read(n) for n in z.namelist() if n.endswith("/plugin.json")]
+          if not built_in or any(b'"unlock"' in p for p in built_in):
+              sys.exit("::error::no plugin in it, or one with its key")
           print(info["CFBundleDisplayName"], info["CFBundleIdentifier"], "iOS", info["MinimumOSVersion"])
           PY
       - name: publish
