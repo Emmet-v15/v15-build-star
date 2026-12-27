@@ -2,8 +2,8 @@ name: star dev ios
 
 # star dev for iOS (star3's ops/build.json, "star-dev-ios"), unsigned: whoever installs it signs
 # it with their own Apple ID (AltStore, Sideloadly). Put in the "star-dev" release beside the
-# Android app (star-dev.yml), which it leaves alone. "full": the owner's own copy, with more in
-# it than the public one, so locked, and kept in a draft release instead.
+# Android app (star-dev.yml), which it leaves alone. The owner's own copy has more in it than
+# the public one: it's locked, and kept in a draft release instead.
 #   gh workflow run star-dev-ios.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
 
 run-name: star dev ios ${{ inputs.ref }}
@@ -15,10 +15,6 @@ on:
         description: star3's branch or commit
         required: true
         default: branch/keen-mccarthy-1iab4a
-      full:
-        description: the owner's own copy, not published
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -46,7 +42,7 @@ jobs:
       repo: star3
       ref: ${{ inputs.ref }}
       build: ${{ needs.id.outputs.build }}
-      platforms: ${{ inputs.full && 'star-dev-ios-full' || 'star-dev-ios' }}
+      platforms: star-dev-ios,star-dev-ios-full
     secrets:
       KEY_STAR3: ${{ secrets.KEY_STAR3 }}
       ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
@@ -56,7 +52,6 @@ jobs:
       PLUGIN_REPO_STAR3: ${{ secrets.PLUGIN_REPO_STAR3 }}
 
   keep:
-    if: inputs.full
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -86,7 +81,6 @@ jobs:
             -H "Content-Type: application/octet-stream" --input star-dev-ios.bin --silent
 
   publish:
-    if: ${{ !inputs.full }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
