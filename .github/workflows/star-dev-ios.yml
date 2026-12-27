@@ -2,8 +2,8 @@ name: star dev ios
 
 # star dev for iOS (star3's ops/build.json, "star-dev-ios"), unsigned: whoever installs it signs
 # it with their own Apple ID (AltStore, Sideloadly). Put in the "star-dev" release beside the
-# Android app (star-dev.yml), which it leaves alone. What it looks like opened in a simulator is
-# kept in a draft release, locked.
+# Android app (star-dev.yml), which it leaves alone. "look": not released, opened in a simulator
+# instead, and what it looks like kept in a draft release, locked.
 #   gh workflow run star-dev-ios.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
 
 run-name: star dev ios ${{ inputs.ref }}
@@ -15,6 +15,10 @@ on:
         description: star3's branch or commit
         required: true
         default: branch/keen-mccarthy-1iab4a
+      look:
+        description: open it in a simulator instead
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,7 +46,7 @@ jobs:
       repo: star3
       ref: ${{ inputs.ref }}
       build: ${{ needs.id.outputs.build }}
-      platforms: star-dev-ios
+      platforms: ${{ inputs.look && 'star-dev-ios-look' || 'star-dev-ios' }}
     secrets:
       KEY_STAR3: ${{ secrets.KEY_STAR3 }}
       ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
@@ -52,6 +56,7 @@ jobs:
       PLUGIN_REPO_STAR3: ${{ secrets.PLUGIN_REPO_STAR3 }}
 
   keep:
+    if: inputs.look
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -66,7 +71,7 @@ jobs:
         env:
           K: ${{ secrets.ARTIFACT_STAR3 }}
         run: |
-          gh run download "$GITHUB_RUN_ID" -n star-dev-ios
+          gh run download "$GITHUB_RUN_ID" -n star-dev-ios-look
           openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.bin.enc -out star-dev-ios.bin -pass env:K
           # (still locked, with a key that isn't here)
           if unzip -l star-dev-ios.bin > /dev/null 2>&1; then echo "::error::it isn't locked"; exit 1; fi
@@ -81,6 +86,7 @@ jobs:
             -H "Content-Type: application/octet-stream" --input star-dev-ios.bin --silent
 
   publish:
+    if: ${{ !inputs.look }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
