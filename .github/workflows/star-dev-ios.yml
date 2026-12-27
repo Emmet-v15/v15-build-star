@@ -2,7 +2,8 @@ name: star dev ios
 
 # star dev for iOS (star3's ops/build.json, "star-dev-ios"), unsigned: whoever installs it signs
 # it with their own Apple ID (AltStore, Sideloadly). Put in the "star-dev" release beside the
-# Android app (star-dev.yml), which it leaves alone.
+# Android app (star-dev.yml), which it leaves alone. "full": the owner's own copy, with more in
+# it than the public one, so locked, and kept in a draft release instead.
 #   gh workflow run star-dev-ios.yml --repo Emmet-v15/v15-build-star -f ref=<branch or commit>
 
 run-name: star dev ios ${{ inputs.ref }}
@@ -14,6 +15,10 @@ on:
         description: star3's branch or commit
         required: true
         default: branch/keen-mccarthy-1iab4a
+      full:
+        description: the owner's own copy, not published
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,13 +46,47 @@ jobs:
       repo: star3
       ref: ${{ inputs.ref }}
       build: ${{ needs.id.outputs.build }}
-      platforms: star-dev-ios
+      platforms: ${{ inputs.full && 'star-dev-ios-full' || 'star-dev-ios' }}
     secrets:
       KEY_STAR3: ${{ secrets.KEY_STAR3 }}
       ARTIFACT_STAR3: ${{ secrets.ARTIFACT_STAR3 }}
       KEY_V15_KIT: ${{ secrets.KEY_V15_KIT }}
+      PLUGIN_ID_STAR3: ${{ secrets.PLUGIN_ID_STAR3 }}
+      PLUGIN_KEY_STAR3: ${{ secrets.PLUGIN_KEY_STAR3 }}
+      PLUGIN_REPO_STAR3: ${{ secrets.PLUGIN_REPO_STAR3 }}
+
+  keep:
+    if: inputs.full
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: fetch
+        env:
+          K: ${{ secrets.ARTIFACT_STAR3 }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n star-dev-ios-full
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -in star.bin.enc -out star-dev-ios.bin -pass env:K
+          # (still locked, with a key that isn't here)
+          if unzip -l star-dev-ios.bin > /dev/null 2>&1; then echo "::error::it isn't locked"; exit 1; fi
+      - name: keep
+        run: |
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[] | select(.draft and .name == "star-dev private") | .id][0] // ""')
+          [ -n "$id" ] || id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name=star-dev-private -f name="star-dev private" -F draft=true --jq .id)
+          for a in $(gh api "repos/$GH_REPO/releases/$id/assets" --jq '.[] | select(.name == "star-dev-ios.bin") | .id'); do
+            gh api -X DELETE "repos/$GH_REPO/releases/assets/$a"
+          done
+          gh api -X POST "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=star-dev-ios.bin" \
+            -H "Content-Type: application/octet-stream" --input star-dev-ios.bin --silent
 
   publish:
+    if: ${{ !inputs.full }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
